@@ -11,7 +11,7 @@ D:\projects\PC_Control\
 ├── WindowsBluetoothServer\        # PC 端：C# 控制台 RFCOMM 服务端
 │   ├── WindowsBluetoothServer.csproj
 │   └── Program.cs
-├── AndroidBluetoothDemo\          # 手机端：Java Android APP
+├── AndroidBluetoothDemo\          # 手机端：Java Android APP（Relay）
 │   ├── settings.gradle
 │   ├── build.gradle
 │   ├── gradle.properties
@@ -22,8 +22,15 @@ D:\projects\PC_Control\
 │       ├── build.gradle
 │       └── src\main\
 │           ├── AndroidManifest.xml
-│           └── java\com\example\bluetoothdemo\MainActivity.java
-└── Android_Windows_Bluetooth_Demo.md
+│           ├── java\com\example\bluetoothdemo\
+│           │   ├── MainActivity.java          # 主界面
+│           │   ├── SettingsActivity.java      # 设置界面
+│           │   ├── LogsActivity.java          # 全部日志
+│           │   ├── core\                      # RelayManager / LogStore / DeviceInfo ...
+│           │   └── ui\                        # DevicePickerSheet / DeviceAdapter / LogAdapter
+│           └── res\layout, res\drawable, res\values
+├── Android_Windows_Bluetooth_Demo.md
+└── Relay_UI_Plan.md               # 界面设计与功能方案（Figma 对应实现）
 ```
 
 通信协议（两端完全一致，UTF-8 文本 + `\n` 分隔）：
@@ -32,8 +39,10 @@ D:\projects\PC_Control\
 |---|---|---|
 | Android → PC | `PING\n` | 应用层连通性检测 |
 | PC → Android | `PONG\n` | 握手成功 |
-| Android → PC | `1\n` | 业务命令（ASCII `0x31`） |
-| PC → Android | `ACK\n` | 收到确认 |
+| Android → PC | `up\n` / `down\n` | `Vol +` / `Vol -` |
+| Android → PC | `left\n` / `right\n` | `Previous` / `Next` |
+| Android → PC | `start\n` / `stop\n` | 播放键的两种状态 |
+| PC → Android | `ACK\n` | 收到确认（仅 PC 端已支持的命令） |
 
 SPP UUID：`00001101-0000-1000-8000-00805F9B34FB`
 
@@ -121,6 +130,29 @@ uses-permission: BLUETOOTH_SCAN (neverForLocation) / BLUETOOTH_CONNECT
 launchable-activity: com.example.bluetoothdemo.MainActivity
 ```
 
+### 界面结构与交互（Relay）
+
+设计稿见 `Relay_UI_Plan.md`，两个界面 + 一个底部弹窗 + 一个日志页：
+
+- **主界面 `MainActivity`**
+  - 顶部 `Relay / Bluetooth remote` + 齿轮进入设置。
+  - 设备卡：未连接显示 `Disconnected` + `N/A`；已连接显示 `Connected` + PC 的实际蓝牙名。
+    连接中显示 `Connecting…`。`Switch` 打开设备弹窗。
+  - `Media controls`：`Vol +`→`up`、`Previous`→`left`、`Next`→`right`、`Vol -`→`down`；
+    中间播放键在「黑色三角（发 `start`）」与「红色方块（发 `stop`）」之间切换。
+  - 未连接时控制区半透明且不可点，点击弹「Please connect to your PC first」。
+- **设置界面 `SettingsActivity`**
+  - `Paired PCs` 卡片 + `Delete PC`（只断开并清本地记录，**不解绑系统配对**）。
+  - `+ Add PC` 打开同一个设备弹窗。
+  - `Recent logs` 显示最近 6 条，`View all` 进入完整日志页（最多 200 条）。
+- **设备弹窗 `DevicePickerSheet`**：打开即列出已配对设备并自动扫描；
+  点击未配对设备走系统配对，`BOND_BONDED` 后自动连接并握手。
+
+状态与数据都放在进程级单例里，跨界面一致：
+
+- `core/RelayManager`：扫描 / 配对 / 连接 / PING-PONG 握手 / 发送命令 / 播放状态。
+- `core/LogStore`：日志持久化（SharedPreferences，最多 200 条）。
+
 ### 扫描列表里怎么认出自己的 PC
 
 本机（PC 端）蓝牙标识：
@@ -130,13 +162,11 @@ launchable-activity: com.example.bluetoothdemo.MainActivity
 | 计算机名（Windows 蓝牙默认名） | `HU` |
 | 蓝牙适配器 MAC | `28:D0:43:E1:07:0D` |
 
-APP 已据此做了四点改进，直接在列表里就能定位到 PC：
+APP 在设备弹窗里做了三点提示，方便定位 PC：
 
 1. **`[PC]` 标记**：`BluetoothClass.Device.Major.COMPUTER` 的设备会标注 `[PC]`。
-2. **排序**：电脑类 > 已配对 > 信号强（RSSI）> 地址，PC 永远在最上面。
-3. **`ONLY PC: ON` 过滤**（默认开启）：只显示电脑类与已配对设备，其他耳机/手环/电视默认隐藏，点按钮可切到 `OFF` 看全部。
-4. **`CONNECT PC 28:D0:43:E1:07:0D` 按钮**：直接按 MAC 连接，完全不用在列表里找。换电脑时改
-   `MainActivity.java` 里的 `TARGET_PC_ADDRESS` 常量即可（留空则隐藏该按钮）。
+2. **`[PAIRED]` 标记 + 排序**：电脑类 > 已配对 > 信号强（RSSI）> 地址，PC 永远在最上面。
+3. **`Only PCs` 开关**（默认开启）：只显示电脑类与已配对设备，其他耳机/手环/电视默认隐藏，关掉可看全部。
 
 每个设备项显示三行：名称（带 `[PC]` / `[PAIRED]` 标签）、MAC 地址、设备类型 + RSSI。
 `dBm` 越接近 0 表示离得越近，可用来区分同名的多台电脑。
@@ -154,17 +184,15 @@ Get-NetAdapter | Where-Object InterfaceDescription -match 'Bluetooth' | Select-O
    没有该 API，方案原文那两行无法编译）。改为**握手看门狗线程**：超过 5 秒
    仍未完成 PING/PONG 就主动 `close()` Socket，让 `readLine()` 抛出异常并回到
    `Disconnected` 状态。
-2. 设备列表按 MAC 去重（`shownAddresses`），避免扫描过程中同一设备反复叠加。
+2. 扫描结果用 `Map<address, DeviceInfo>` 去重，避免同一设备在扫描过程中反复叠加。
 3. `connecting` / `connected` 状态互斥，避免配对广播重复触发多个连接线程。
-4. 字段 `socket` / `outputStream` / `reader` 加 `volatile`，并在连接线程内使用
-   局部引用，避免跨线程读到半初始化状态。
-5. `onActivityResult` / `getParcelableExtra` 走 API 33+ 的类型安全重载，
-   旧版本回退到原方法。
+4. 字段 `socket` / `outputStream` / `reader` 加 `volatile`，避免跨线程读到半初始化状态。
+5. `Intent.getParcelableExtra` 走带类型参数的 API 33+ 重载（旧系统回退到 `@SuppressWarnings("deprecation")` 的写法）。
 6. PC 连接成功时额外打印远端端点，便于排查连的是哪台设备。
-
-`registerReceiver(..., Context.RECEIVER_EXPORTED)` 在 API 33+ 使用，
-API 23–32 使用两参数重载；运行时权限按 API 31+（`BLUETOOTH_SCAN` /
-`BLUETOOTH_CONNECT`）与 API 23–30（`ACCESS_FINE_LOCATION`）分支申请。
+7. 广播注册改用 `ContextCompat.registerReceiver(..., RECEIVER_EXPORTED)`，一套代码兼容 API 23–35；
+   运行时权限按 API 31+（`BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT`）与 API 23–30（`ACCESS_FINE_LOCATION`）分支申请。
+8. 蓝牙相关代码从 `MainActivity` 抽到 `core/RelayManager` 单例，界面只负责渲染和转发点击，
+   因此设置页、设备弹窗看到的连接状态与主界面完全一致。
 
 ---
 
@@ -173,26 +201,27 @@ API 23–32 使用两参数重载；运行时权限按 API 31+（`BLUETOOTH_SCAN
 1. 打开 Windows 蓝牙，确认 PC 可被其他蓝牙设备发现。
 2. `cd WindowsBluetoothServer` → `dotnet run -c Release`，看到
    `Waiting for Android connection...`。
-3. 手机打开蓝牙，安装并启动 APP，授予「附近的设备」权限。
-4. 点击 `SCAN DEVICES`，找到 PC 名称 + MAC 地址并点击。
+3. 手机打开蓝牙，安装并启动 Relay，授予「附近的设备」权限。
+4. 点主界面设备卡上的 `Switch`（或设置页的 `+ Add PC`）打开设备弹窗，
+   会自动列出已配对设备并开始扫描；找到 `HU` + `28:D0:43:E1:07:0D` 点击。
 5. 未配对时会走系统配对确认；配对成功后 APP 自动连接并发 `PING`。
-6. 握手成功：APP 显示 `Status: Connected / READY`，`SEND 1` 变为可点。
-7. 点击 `SEND 1`：
-   - PC 控制台：`Received: 1` / `Sent: ACK`
-   - APP 日志：`Sent: 1` / `Received from PC: ACK` / `PC received command successfully.`
+6. 握手成功：设备卡变成 `Connected` + `HU`，控制区从半透明变为可点。
+7. 点方向键 / 播放键：PC 控制台打印 `Received: up|down|left|right|start|stop`，
+   APP 日志区出现对应的 `Sent to HU` 记录。
 
-> 不想在列表里找 PC，直接点 `CONNECT PC 28:D0:43:E1:07:0D` 按钮即可（未配对会自动走配对流程）。
-
-预期 PC 控制台完整输出：
+预期 PC 控制台输出：
 
 ```text
 Android connected!
 Remote: XX:XX:XX:XX:XX:XX
 Received: PING
 Sent: PONG
-Received: 1
-Sent: ACK
+Received: left
+Unknown command.
 ```
+
+> `Unknown command.` 是因为 PC 端逻辑暂时没扩展（见 `Relay_UI_Plan.md` 决策 D4），
+> 只负责接收并打印命令字符串，不影响 APP 侧使用。
 
 ## 四、常见问题
 
@@ -200,7 +229,10 @@ Sent: ACK
 |---|---|
 | `SocketException 10050` | Windows 蓝牙未开启，打开后重启服务端 |
 | 手机搜不到 PC | 确认 PC 蓝牙可被发现；确认 APP 已获权限（旧系统还需打开定位服务） |
+| 弹窗里一台设备都没有 | 检查是否开了「Only PCs」而周围没有电脑类设备；关掉开关再看全部 |
 | `Connection failed: ...` | 先启动 PC 服务端；确认双方 UUID 一致；确认已完成配对 |
-| 一直 `Status: Connecting...` | 5 秒看门狗会超时断开，检查 PC 是否真的发布了 SPP 服务 |
-| Gradle 首次构建慢 | 需要下载 AGP/依赖，属于正常现象 |
+| 一直显示 `Connecting…` | 5 秒看门狗会超时断开，检查 PC 是否真的发布了 SPP 服务 |
+| 控制键是灰的点不动 | 未连接时的设计行为，先连上 PC |
+| `Delete PC` 后还能直接点回来 | 只清 APP 本地记录，系统配对保留（设计决策 D6） |
+| Gradle 首次构建慢 | 需要下载 AGP/Material 依赖，属于正常现象 |
 | `SDK XML versions up to 3 ... version 4` 警告 | AGP 8.7.2 与新版 cmdline-tools 的兼容提示，不影响构建 |

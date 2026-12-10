@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Relay</string>
+
+    <string name="scanning">Scanning…</string>
+    <string name="scanning_count">Scanning… · %1$d found</string>
+    <string name="scan_finished">Scan finished · %1$d found</string>
+    <string name="connecting">Connecting to %1$s…</string>
+    <string name="pairing">Pairing with %1$s…</string>
+
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="not_connected">Please connect to your PC first</string>
+
+    <string name="log_volume_up">Volume up</string>
+    <string name="log_volume_down">Volume down</string>
+    <string name="log_previous">Previous track</string>
+    <string name="log_next">Next track</string>
+    <string name="log_start">Start playback</string>
+    <string name="log_stop">Stop playback</string>
+</resources>
