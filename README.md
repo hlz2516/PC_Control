@@ -39,9 +39,9 @@ D:\projects\PC_Control\
 |---|---|---|
 | Android → PC | `PING\n` | 应用层连通性检测 |
 | PC → Android | `PONG\n` | 握手成功 |
-| Android → PC | `up\n` / `down\n` | `Vol +` / `Vol -` |
-| Android → PC | `left\n` / `right\n` | `Previous` / `Next` |
-| Android → PC | `start\n` / `stop\n` | 播放键的两种状态 |
+| Android → PC | `up\n` / `down\n` | 系统音量 + / −（媒体键） |
+| Android → PC | `left\n` / `right\n` | 前台窗口 ← / → |
+| Android → PC | `start\n` / `stop\n` | 前台窗口空格键（播放/暂停） |
 | PC → Android | `ACK\n` | 收到确认（仅 PC 端已支持的命令） |
 
 SPP UUID：`00001101-0000-1000-8000-00805F9B34FB`
@@ -217,11 +217,36 @@ Remote: XX:XX:XX:XX:XX:XX
 Received: PING
 Sent: PONG
 Received: left
-Unknown command.
+Foreground window: "Untitled - Notepad" (PID 12345)
+Sent: ← (VK_LEFT)
+Received: up
+Sent: Volume up
 ```
 
-> `Unknown command.` 是因为 PC 端逻辑暂时没扩展（见 `Relay_UI_Plan.md` 决策 D4），
-> 只负责接收并打印命令字符串，不影响 APP 侧使用。
+### PC 端命令映射
+
+`WindowsBluetoothServer` 收到指令后的实际动作：
+
+| 指令 | 动作 | 目标 |
+|---|---|---|
+| `left` | 发送 `VK_LEFT`（按下 + 抬起） | 当前前台窗口 |
+| `right` | 发送 `VK_RIGHT`（按下 + 抬起） | 当前前台窗口 |
+| `start` / `stop` | 发送 `VK_SPACE`（按下 + 抬起） | 当前前台窗口 |
+| `up` | 发送 `VK_VOLUME_UP` | 系统音量 + |
+| `down` | 发送 `VK_VOLUME_DOWN` | 系统音量 − |
+| `PING` | 回复 `PONG` | 握手 |
+| `1` | 回复 `ACK` | 旧命令，保留兼容 |
+
+实现要点：
+
+- 键盘事件统一用 `user32.SendInput`（`INPUT_KEYBOARD`）模拟硬件输入，按下后立即抬起，
+  不会残留按键状态；方向键带 `KEYEVENTF_EXTENDEDKEY`，避免被当成小键盘方向键。
+- `left/right/start/stop` 会先 `GetForegroundWindow()` 取当前活跃窗口并打印标题与 PID，
+  再发送按键；没有前台窗口时打印提示并跳过，服务不中断。
+- `up/down` 走系统媒体键 `VK_VOLUME_UP` / `VK_VOLUME_DOWN`，**与前台窗口无关**，
+  任何焦点状态下都能改变系统音量。
+- 目标窗口若以管理员权限运行，普通权限的控制台可能因 UIPI 无法向其注入输入，
+  此时请以管理员身份运行服务端。
 
 ## 四、常见问题
 
