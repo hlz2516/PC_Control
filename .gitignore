@@ -1,16 +1,114 @@
-# Compiled class file
+# ============================================================
+# PC_Control 仓库忽略规则
+#   - WindowsBluetoothServer : .NET / C# 控制台工程
+#   - AndroidBluetoothDemo   : Java + Gradle Android 工程
+# ============================================================
+
+# ------------------------------------------------------------
+# .NET / C# 构建产物（bin / obj 绝对不提交）
+# ------------------------------------------------------------
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+artifacts/
+*.dll
+*.exe
+*.pdb
+*.mdb
+*.exp
+*.lib
+*.ilk
+*.cache
+*.tlog
+*.lastbuildstate
+*.cod
+*.bsc
+*.sbr
+*.opendb
+*.VC.db
+*.VC.VC.opendb
+*.idb
+
+# ------------------------------------------------------------
+# Visual Studio / Rider / 用户级文件
+# ------------------------------------------------------------
+.vs/
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+*.user
+*.suo
+*.userosscache
+*.userprefs
+*.sln.docstates
+*.svclog
+*.psess
+*.vsp
+*.vspx
+*.sap
+
+# ------------------------------------------------------------
+# NuGet
+# ------------------------------------------------------------
+*.nupkg
+*.snupkg
+**/[Pp]ackages/*
+!**/[Pp]ackages/repositories.config
+project.lock.json
+project.fragment.lock.json
+*.nuget.props
+*.nuget.targets
+
+# ------------------------------------------------------------
+# .NET 测试与代码覆盖率
+# ------------------------------------------------------------
+[Tt]est[Rr]esult*/
+[Bb]uild[Ll]og.*
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+
+# ------------------------------------------------------------
+# Android / Gradle 构建产物
+#   local.properties 含本机 SDK 路径，不入库；
+#   克隆后用 ANDROID_HOME 或自行创建 local.properties
+# ------------------------------------------------------------
+.gradle/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.hprof
+*.iml
+*.ipr
+*.iws
+*.jks
+*.keystore
+debug.keystore
+app/release/
+
+# ------------------------------------------------------------
+# Java / JVM
+# ------------------------------------------------------------
 *.class
-
-# Log file
-*.log
-
-# BlueJ files
-*.ctxt
-
-# Mobile Tools for Java (J2ME)
-.mtj.tmp/
-
-# Package Files #
 *.jar
 *.war
 *.nar
@@ -18,7 +116,25 @@
 *.zip
 *.tar.gz
 *.rar
-
-# virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
+.mtj.tmp/
 hs_err_pid*
 replay_pid*
+*.log
+
+# Gradle Wrapper 必须入库，取消上面的 *.jar 规则
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# ------------------------------------------------------------
+# 操作系统 / 编辑器临时文件
+# ------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+._*
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
