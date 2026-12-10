@@ -2,6 +2,8 @@ package com.example.bluetoothdemo.core;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -31,6 +33,7 @@ public final class LogStore {
     }
 
     private final SharedPreferences prefs;
+    private final Handler main = new Handler(Looper.getMainLooper());
     /** 最新的在最前面 */
     private final List<LogEntry> entries = new ArrayList<>();
     private final List<Listener> listeners = new ArrayList<>();
@@ -40,7 +43,7 @@ public final class LogStore {
         load();
     }
 
-    public void add(LogEntry.Kind kind, String title, String subtitle) {
+    public synchronized void add(LogEntry.Kind kind, String title, String subtitle) {
         entries.add(0, new LogEntry(kind, title, subtitle, System.currentTimeMillis()));
         while (entries.size() > MAX_ENTRIES) {
             entries.remove(entries.size() - 1);
@@ -49,11 +52,11 @@ public final class LogStore {
         notifyListeners();
     }
 
-    public List<LogEntry> all() {
+    public synchronized List<LogEntry> all() {
         return new ArrayList<>(entries);
     }
 
-    public List<LogEntry> recent(int count) {
+    public synchronized List<LogEntry> recent(int count) {
         List<LogEntry> result = new ArrayList<>();
         for (int i = 0; i < entries.size() && i < count; i++) {
             result.add(entries.get(i));
@@ -61,29 +64,37 @@ public final class LogStore {
         return result;
     }
 
-    public boolean isEmpty() {
+    public synchronized boolean isEmpty() {
         return entries.isEmpty();
     }
 
-    public void clear() {
+    public synchronized void clear() {
         entries.clear();
         save();
         notifyListeners();
     }
 
-    public void addListener(Listener listener) {
+    public synchronized void addListener(Listener listener) {
         if (listener != null && !listeners.contains(listener)) {
             listeners.add(listener);
         }
     }
 
-    public void removeListener(Listener listener) {
+    public synchronized void removeListener(Listener listener) {
         listeners.remove(listener);
     }
 
     private void notifyListeners() {
-        for (Listener listener : new ArrayList<>(listeners)) {
-            listener.onLogsChanged();
+        Runnable dispatch = () -> {
+            for (Listener listener : new ArrayList<>(listeners)) {
+                listener.onLogsChanged();
+            }
+        };
+
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            dispatch.run();
+        } else {
+            main.post(dispatch);
         }
     }
 
@@ -104,7 +115,7 @@ public final class LogStore {
         }
     }
 
-    private void save() {
+    private synchronized void save() {
         JSONArray array = new JSONArray();
         for (LogEntry entry : entries) {
             array.put(entry.toJson());

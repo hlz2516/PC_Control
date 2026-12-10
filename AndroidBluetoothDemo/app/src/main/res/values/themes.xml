@@ -45,16 +45,20 @@
         <item name="elevation">0dp</item>
     </style>
 
-    <!-- 中间的播放 / 停止键 -->
-    <style name="Widget.Relay.PlayButton" parent="Widget.Material3.Button">
+    <!-- 中间的播放 / 停止键：用 IconButton 风格，图标几何居中 -->
+    <style name="Widget.Relay.PlayButton" parent="Widget.Material3.Button.IconButton.Filled">
         <item name="backgroundTint">@color/relay_lime</item>
         <item name="iconTint">@color/relay_on_lime</item>
+        <item name="iconGravity">textStart</item>
+        <item name="iconPadding">0dp</item>
         <item name="cornerRadius">24dp</item>
         <item name="android:insetTop">0dp</item>
         <item name="android:insetBottom">0dp</item>
         <item name="android:minWidth">0dp</item>
         <item name="android:minHeight">0dp</item>
-        <item name="iconSize">34dp</item>
+        <item name="android:padding">0dp</item>
+        <item name="android:gravity">center</item>
+        <item name="iconSize">46dp</item>
         <item name="rippleColor">#33000000</item>
         <item name="elevation">0dp</item>
     </style>
