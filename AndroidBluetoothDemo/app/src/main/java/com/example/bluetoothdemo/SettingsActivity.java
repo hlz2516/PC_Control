@@ -9,6 +9,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.example.bluetoothdemo.core.InsetsHelper;
 import com.example.bluetoothdemo.core.LogEntry;
 import com.example.bluetoothdemo.core.LogStore;
 import com.example.bluetoothdemo.core.RelayManager;
@@ -45,6 +46,8 @@ public class SettingsActivity extends AppCompatActivity {
 
         binding = ActivitySettingsBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+
+        InsetsHelper.applySystemBarPadding(this, binding.getRoot());
 
         relay = RelayManager.get(this);
         logs = LogStore.get(this);

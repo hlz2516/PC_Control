@@ -6,6 +6,7 @@ import android.view.View;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.example.bluetoothdemo.core.InsetsHelper;
 import com.example.bluetoothdemo.core.LogEntry;
 import com.example.bluetoothdemo.core.LogStore;
 import com.example.bluetoothdemo.databinding.ActivityLogsBinding;
@@ -27,6 +28,8 @@ public class LogsActivity extends AppCompatActivity {
 
         binding = ActivityLogsBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+
+        InsetsHelper.applySystemBarPadding(this, binding.getRoot());
 
         logs = LogStore.get(this);
 

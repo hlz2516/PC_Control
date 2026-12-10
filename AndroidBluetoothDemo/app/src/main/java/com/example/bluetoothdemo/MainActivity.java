@@ -14,6 +14,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
+import com.example.bluetoothdemo.core.InsetsHelper;
 import com.example.bluetoothdemo.core.RelayManager;
 import com.example.bluetoothdemo.core.RelayState;
 import com.example.bluetoothdemo.databinding.ActivityMainBinding;
@@ -44,6 +45,8 @@ public class MainActivity extends AppCompatActivity {
 
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+
+        InsetsHelper.applySystemBarPadding(this, binding.getRoot());
 
         relay = RelayManager.get(this);
 
