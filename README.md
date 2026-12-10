@@ -248,6 +248,47 @@ Sent: Volume up
 - 目标窗口若以管理员权限运行，普通权限的控制台可能因 UIPI 无法向其注入输入，
   此时请以管理员身份运行服务端。
 
+### PC 端开机自启（计划任务）
+
+需求是「开机后自动可用」。这里**不用 Windows 服务**，而是用计划任务，原因很关键：
+
+> Windows 服务运行在 **Session 0**（非交互会话），`GetForegroundWindow()` 看不到用户桌面的窗口，
+> `SendInput` 发出的按键也进不了用户会话 —— 方向键、空格、音量键会全部失效。
+> 计划任务以当前用户身份运行在交互会话里，键盘模拟才能正常工作。
+
+同时 `sc create` 也不能直接注册本程序：它是普通控制台/WinExe 应用，没有实现
+Service Control Handler，启动会报 `1053 服务没有及时响应启动或控制请求`。
+
+**安装自启（管理员 PowerShell）：**
+
+```powershell
+cd D:\projects\PC_Control\WindowsBluetoothServer
+powershell -ExecutionPolicy Bypass -File .\install-autostart.ps1
+```
+
+脚本会创建一个名为 `Relay Bluetooth Server` 的计划任务：
+
+- 触发条件：当前用户登录时
+- 运行身份：当前用户，`RunLevel = Highest`（最高权限，顺带解决 UIPI 拦截问题，不弹 UAC）
+- 不限运行时长、忽略重复实例、使用电池时也运行
+
+**验证与运维：**
+
+```powershell
+schtasks /run   /tn "Relay Bluetooth Server"          # 立即启动一次
+schtasks /query /tn "Relay Bluetooth Server" /v /fo list   # 查看状态
+Get-Content .\bin\Release\net10.0-windows\logs\server.log -Tail 20   # 看日志
+powershell -ExecutionPolicy Bypass -File .\uninstall-autostart.ps1   # 取消自启
+```
+
+**关于日志和窗口：**
+
+- 项目已改为 `WinExe`，双击或开机自启时**不会弹出控制台窗口**；
+  从终端启动时会自动挂接父进程控制台，仍能实时看到输出。
+- 所有输出同时写入 `logs\server.log`（exe 同目录），超过 5MB 自动滚动为 `server.log.1`。
+- 因此**不要把 Release 目录放在 `C:\Program Files` 下**，否则普通用户可能没有写日志的权限；
+  放到用户目录或 `C:\Tools\` 之类的位置更稳妥。
+
 ## 四、常见问题
 
 | 现象 | 处理 |
