@@ -19,4 +19,13 @@
     <string name="log_next">Next track</string>
     <string name="log_start">Start playback</string>
     <string name="log_stop">Stop playback</string>
+
+    <string name="ask_title_confirm">关机确认</string>
+    <string name="ask_title_notice">提示</string>
+    <string name="ask_confirm">确认</string>
+    <string name="ask_cancel">取消</string>
+    <string name="ask_ok">确定</string>
+    <string name="log_answer_yes">Shutdown confirmed</string>
+    <string name="log_answer_no">Shutdown cancelled</string>
+    <string name="log_answer_ok">Confirmed prompt</string>
 </resources>

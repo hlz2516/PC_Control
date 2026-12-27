@@ -55,6 +55,10 @@ public final class RelayManager {
 
         default void onPairingFailed(String reason) {
         }
+
+        /** 服务端推送的确认请求：ASK|id|kind|text，kind 为 confirm 或 enter */
+        default void onAsk(int id, String kind, String text) {
+        }
     }
 
     private static RelayManager instance;
@@ -567,6 +571,11 @@ public final class RelayManager {
 
                 final String received = message;
 
+                if (received.startsWith("ASK|")) {
+                    dispatchAsk(received);
+                    continue;
+                }
+
                 logs.add(
                         LogEntry.Kind.RECEIVED,
                         "ACK".equals(received) ? "Command acknowledged" : "Message from PC",
@@ -632,6 +641,38 @@ public final class RelayManager {
     }
 
     // ---------------------------------------------------------------- 命令
+
+    private void dispatchAsk(String message) {
+
+        String[] parts = message.split("\\|", 4);
+        if (parts.length < 4) {
+            return;
+        }
+
+        int id;
+        try {
+            id = Integer.parseInt(parts[1]);
+        } catch (NumberFormatException e) {
+            return;
+        }
+
+        final int askId = id;
+        final String kind = parts[2];
+        final String text = parts[3].replace("\\n", "\n");
+
+        logs.add(LogEntry.Kind.RECEIVED, "Confirmation request", text);
+
+        main.post(() -> {
+            for (Listener listener : new ArrayList<>(listeners)) {
+                listener.onAsk(askId, kind, text);
+            }
+        });
+    }
+
+    /** 回复服务端的 ASK 确认请求，value 为 Y / N / 空字符串（Enter） */
+    public void sendAnswer(int id, String value, String logTitle) {
+        sendCommand("ANSWER|" + id + "|" + value, logTitle);
+    }
 
     /**
      * 发送一条命令（自动补换行）。

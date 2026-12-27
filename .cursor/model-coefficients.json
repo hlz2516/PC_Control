@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "unit": "quota_per_total_token (prompt_tokens + completion_tokens)",
+  "updated_at": "2026-12-17",
+  "models": {
+    "GPT-6.3 Astra": {
+      "status": "calibrated",
+      "calibrated_samples": 3,
+      "k_model": 0.00021029465648854962,
+      "k_model_basis": "estimated_total_tokens",
+      "k_model_range": [0.00015924046242774566, 0.00030953483146067416],
+      "total_reported_quota": 137.743,
+      "estimated_total_tokens": 655000,
+      "avg_score_per_request": null,
+      "min_max_score_per_request": null,
+      "avg_prompt_tokens": null,
+      "cached_ratio": null,
+      "calibration_date": "2026-12-17",
+      "notes": "用户指定模型名，底层模型无法核验。三轮额度样本已齐，系数为低置信度经验估值，并非平台真实token单价。S1=3.399+5.437=8.836，估计45k–85k token。S2=6.183+3.252+1.089+8.526=19.050，估计100k–180k token。S3按用户算式净值250.763+16.045-156.951=109.857，估计300k–600k token；三个数不视为三次请求。合计137.743额度，估计token合计445k–865k，中点655k，k=137.743/655000≈0.000210295。范围仅传播原token估计区间，不是统计置信区间。真实token、缓存和完整请求数未知，每请求统计置空，替代此前仅按报数条目计算的均值。后续只用于宽区间额度预估，实际以平台账单为准。"
+    },
+    "Composer 2.5 fast": {
+      "status": "calibrated",
+      "calibrated_samples": 3,
+      "k_model": 0.0000535,
+      "avg_score_per_request": 0.909,
+      "min_max_score_per_request": "0.255-2.870",
+      "avg_prompt_tokens": null,
+      "cached_ratio": null,
+      "calibration_date": "2026-12-17",
+      "notes": "用户 2026-12-17 告知当前模型；clog 中 model=other/channel=oc。3 样本（均用户主动报数，未做实测）：S1 逻辑推理题轮 3 请求 1.059+0.837+0.748=2.644（估算≈35k token）；S2 规划决策题轮 4 请求 0.375+1.374+0.255+1.507=3.511（估算≈77k）；S3 编程开发题轮 7 请求 0.382+1.564+0.519+0.358+0.48+0.398+2.87=6.571（估算≈126k；我预估 9 请求与用户实际 7 条不一致）。Σscore=12.726 / Σtoken≈238k → k_model≈5.35e-5 额度/token；avg_score_per_request=12.726/14=0.909，区间 0.255–2.870。token 分母为估算（用户未提供 prompt/cached/completion），存在估算误差；上下文长度或缓存命中率与样本差异 >2 倍时扩宽区间，实际偏差 >50% 时用最新 ≥3 样本复核更新。"
+    }
+  }
+}

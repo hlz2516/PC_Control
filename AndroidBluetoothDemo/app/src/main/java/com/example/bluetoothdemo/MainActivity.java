@@ -2,11 +2,13 @@ package com.example.bluetoothdemo;
 
 import android.Manifest;
 import android.bluetooth.BluetoothAdapter;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
@@ -17,8 +19,11 @@ import androidx.core.content.ContextCompat;
 import com.example.bluetoothdemo.core.InsetsHelper;
 import com.example.bluetoothdemo.core.RelayManager;
 import com.example.bluetoothdemo.core.RelayState;
+import com.example.bluetoothdemo.core.WakeOnLan;
 import com.example.bluetoothdemo.databinding.ActivityMainBinding;
 import com.example.bluetoothdemo.ui.DevicePickerSheet;
+import com.example.bluetoothdemo.ui.MacAddressDialog;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -30,12 +35,18 @@ public class MainActivity extends AppCompatActivity {
 
     private ActivityMainBinding binding;
     private RelayManager relay;
+    private boolean powerTabSelected = false;
 
     private final RelayManager.Listener relayListener = new RelayManager.Listener() {
 
         @Override
         public void onStateChanged(RelayState state) {
             render();
+        }
+
+        @Override
+        public void onAsk(int id, String kind, String text) {
+            showAskDialog(id, kind, text);
         }
     };
 
@@ -64,6 +75,12 @@ public class MainActivity extends AppCompatActivity {
 
         binding.controlCard.setOnClickListener(v -> toastNotConnected());
 
+        binding.tabMedia.setOnClickListener(v -> selectTab(false));
+        binding.tabPower.setOnClickListener(v -> selectTab(true));
+
+        binding.btnPowerOn.setOnClickListener(v -> onPowerOn());
+        binding.btnPowerOff.setOnClickListener(v -> onPowerOff());
+
         requestBluetoothPermissions();
     }
 
@@ -77,6 +94,7 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         render();
+        selectTab(powerTabSelected);
     }
 
     @Override
@@ -189,9 +207,144 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    // ------------------------------------------------------------ 分页 / 电源
+
+    private void selectTab(boolean power) {
+
+        powerTabSelected = power;
+
+        binding.pageMedia.setVisibility(power ? View.GONE : View.VISIBLE);
+        binding.pagePower.setVisibility(power ? View.VISIBLE : View.GONE);
+
+        binding.tabMedia.setBackgroundResource(power ? 0 : R.drawable.bg_tab_selected);
+        binding.tabPower.setBackgroundResource(power ? R.drawable.bg_tab_selected : 0);
+
+        binding.tabMedia.setTextColor(ContextCompat.getColor(
+                this, power ? R.color.relay_text_secondary : R.color.relay_on_lime
+        ));
+        binding.tabPower.setTextColor(ContextCompat.getColor(
+                this, power ? R.color.relay_on_lime : R.color.relay_text_secondary
+        ));
+
+        binding.tabMedia.setSelected(!power);
+        binding.tabPower.setSelected(power);
+    }
+
+    private void onPowerOn() {
+
+        String mac = WakeOnLan.getMac(this);
+
+        if (mac == null) {
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle("需要设置网卡 MAC 地址")
+                    .setMessage("开机需要通过 Wi-Fi 广播 WoL 魔法数据包，"
+                            + "请先设置目标 PC 的网卡 MAC 地址。")
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("去设置", (d, which) ->
+                            MacAddressDialog.show(this, this::confirmPowerOn)
+                    )
+                    .show();
+            return;
+        }
+
+        confirmPowerOn(mac);
+    }
+
+    private void confirmPowerOn(String mac) {
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("确认开机？")
+                .setMessage("将向网卡 " + mac + " 发送 WoL 魔法数据包。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("开机", (d, which) -> sendWakeOnLan(mac))
+                .show();
+    }
+
+    private void onPowerOff() {
+
+        if (!relay.isConnected()) {
+            toastNotConnected();
+            return;
+        }
+
+        String name = relay.getDisplayName();
+
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("确认关机？")
+                .setMessage("将向 " + (name == null ? "PC" : name) + " 发送关机指令。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("关机", (d, which) -> {
+                    if (relay.sendCommand("poweroff", "Shut down PC")) {
+                        Toast.makeText(this, "已发送关机指令", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void sendWakeOnLan(String mac) {
+        binding.btnPowerOn.setEnabled(false);
+
+        Context appContext = getApplicationContext();
+
+        new Thread(() -> {
+            boolean success = true;
+            String error = null;
+
+            try {
+                WakeOnLan.send(appContext, mac);
+            } catch (Exception e) {
+                success = false;
+                error = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+
+            final boolean ok = success;
+            final String message = error;
+
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                binding.btnPowerOn.setEnabled(true);
+                Toast.makeText(
+                        this,
+                        ok ? "WoL 魔法数据包已发送" : "WoL 发送失败：" + message,
+                        Toast.LENGTH_SHORT
+                ).show();
+            });
+        }, "wol-send").start();
+    }
+
     private void showDevicePicker() {
         new DevicePickerSheet()
                 .show(getSupportFragmentManager(), "device-picker");
+    }
+
+    private void showAskDialog(int id, String kind, String text) {
+
+        if (isFinishing() || isDestroyed()) {
+            return;
+        }
+
+        boolean confirm = "confirm".equals(kind);
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
+                .setTitle(confirm
+                        ? getString(R.string.ask_title_confirm)
+                        : getString(R.string.ask_title_notice))
+                .setMessage(text)
+                .setCancelable(false);
+
+        if (confirm) {
+            builder.setNegativeButton(R.string.ask_cancel, (d, which) ->
+                    relay.sendAnswer(id, "N", getString(R.string.log_answer_no)));
+            builder.setPositiveButton(R.string.ask_confirm, (d, which) ->
+                    relay.sendAnswer(id, "Y", getString(R.string.log_answer_yes)));
+        } else {
+            builder.setPositiveButton(R.string.ask_ok, (d, which) ->
+                    relay.sendAnswer(id, "", getString(R.string.log_answer_ok)));
+        }
+
+        builder.show();
     }
 
     private void toastNotConnected() {

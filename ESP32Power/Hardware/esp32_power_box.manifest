@@ -1,0 +1,8 @@
+{
+  "autodeskProduct": "Fusion360",
+  "type": "script",
+  "author": "PC_Control",
+  "description": "生成 ESP32 继电器驱动盒（含可拆卸盖子、USB 口、两根触点线孔）",
+  "supportedOS": "windows|mac",
+  "editEnabled": true
+}

@@ -1,5 +1,9 @@
 using System;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
@@ -29,7 +33,23 @@ namespace WindowsBluetoothServer
         private const uint ATTACH_PARENT_PROCESS = 0xFFFFFFFF;
         private const long MaxLogBytes = 5L * 1024 * 1024;
 
+        // IPv4 TCP 监听端口（绑定本机回环 / 本地主机）
+        private const int TcpPort = 12321;
+
         private static readonly object LogLock = new object();
+
+        // ---- 已连接的 App 通道（蓝牙 / IPv4），用于服务端主动推送 ASK 等消息 ----
+        private static readonly object AppLock = new object();
+        private static readonly List<Action<string>> AppSenders = new();
+
+        // ---- 关机脚本交互：ASK|id 等待 App 回答 ----
+        private static readonly ConcurrentDictionary<int, TaskCompletionSource<string>> PendingAsks =
+            new ConcurrentDictionary<int, TaskCompletionSource<string>>();
+
+        private static int nextAskId = 0;
+
+        private static readonly object ShutdownLock = new object();
+        private static Process? shutdownProcess;
 
         // 日志固定放 exe 同目录下的 logs\server.log，
         // 不依赖启动时的工作目录（任务计划程序给的工作目录未必是 exe 目录）。
@@ -117,6 +137,9 @@ namespace WindowsBluetoothServer
             Log("=================================");
             Log("Log file: " + LogFile);
 
+            // IPv4 TCP 服务与蓝牙服务并行运行，收到字符串后的处理逻辑相同
+            _ = TcpServerLoop();
+
             var listener = new BluetoothListener(ServiceUUID);
 
             try
@@ -149,46 +172,34 @@ namespace WindowsBluetoothServer
                         NewLine = "\n"
                     })
                     {
-                        string? message;
-
-                        while ((message = reader.ReadLine()) != null)
+                        var sender = new SafeSender(writer);
+                        Action<string> send = line =>
                         {
-                            Log("Received: " + message);
+                            sender.Send(line);
+                            Log("Sent: " + line);
+                        };
 
-                            if (message == "PING")
+                        RegisterAppSender(send);
+
+                        try
+                        {
+                            string? message;
+
+                            while ((message = reader.ReadLine()) != null)
                             {
-                                writer.WriteLine("PONG");
-                                Log("Sent: PONG");
+                                Log("Received: " + message);
+
+                                if (TryHandleAppAnswer(message))
+                                {
+                                    continue;
+                                }
+
+                                HandleMessage(message, send);
                             }
-                            else if (message == "1")
-                            {
-                                writer.WriteLine("ACK");
-                                Log("Sent: ACK");
-                            }
-                            else if (message == "left")
-                            {
-                                SendKeyToActiveWindow(VK_LEFT, "← (VK_LEFT)", extended: true);
-                            }
-                            else if (message == "right")
-                            {
-                                SendKeyToActiveWindow(VK_RIGHT, "→ (VK_RIGHT)", extended: true);
-                            }
-                            else if (message == "up")
-                            {
-                                ChangeSystemVolume(true);
-                            }
-                            else if (message == "down")
-                            {
-                                ChangeSystemVolume(false);
-                            }
-                            else if (message == "start" || message == "stop")
-                            {
-                                SendKeyToActiveWindow(VK_SPACE, "Space (VK_SPACE)", extended: false);
-                            }
-                            else
-                            {
-                                Log("Unknown command.");
-                            }
+                        }
+                        finally
+                        {
+                            UnregisterAppSender(send);
                         }
                     }
 
@@ -223,6 +234,447 @@ namespace WindowsBluetoothServer
                 }
 
                 Log("Server stopped.");
+            }
+        }
+
+        // ---------------------------------------------------------------- 指令处理
+
+        /// <summary>
+        /// 字符串指令的统一处理入口，蓝牙与 IPv4 TCP 共用。
+        /// send 用于向客户端回写一行字符串（如 PONG / ACK）。
+        /// </summary>
+        private static void HandleMessage(string message, Action<string> send)
+        {
+            if (message == "PING")
+            {
+                send("PONG");
+            }
+            else if (message == "1")
+            {
+                send("ACK");
+            }
+            else if (message == "left")
+            {
+                SendKeyToActiveWindow(VK_LEFT, "← (VK_LEFT)", extended: true);
+            }
+            else if (message == "right")
+            {
+                SendKeyToActiveWindow(VK_RIGHT, "→ (VK_RIGHT)", extended: true);
+            }
+            else if (message == "up")
+            {
+                ChangeSystemVolume(true);
+            }
+            else if (message == "down")
+            {
+                ChangeSystemVolume(false);
+            }
+            else if (message == "start" || message == "stop")
+            {
+                SendKeyToActiveWindow(VK_SPACE, "Space (VK_SPACE)", extended: false);
+            }
+            else if (message == "poweroff")
+            {
+                Log("Power off requested: starting safe shutdown script.");
+                StartSafeShutdown();
+            }
+            else
+            {
+                Log("Unknown command.");
+            }
+        }
+
+        // ---------------------------------------------------------------- IPv4 TCP
+
+        private static async Task TcpServerLoop()
+        {
+            // 监听所有网卡地址，手机才能通过局域网 IP 连上来
+            var listener = new TcpListener(IPAddress.Any, TcpPort);
+
+            try
+            {
+                listener.Start();
+
+                Log("IPv4 TCP service started on 0.0.0.0:" + TcpPort);
+
+                while (true)
+                {
+                    var client = await listener.AcceptTcpClientAsync();
+                    _ = Task.Run(() => HandleTcpClient(client));
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("IPv4 TCP server error:");
+                Log(ex.ToString());
+            }
+            finally
+            {
+                try
+                {
+                    listener.Stop();
+                }
+                catch
+                {
+                    // 退出时忽略关闭异常
+                }
+            }
+        }
+
+        private static async Task HandleTcpClient(TcpClient client)
+        {
+            using (client)
+            using (var stream = client.GetStream())
+            using (var reader = new StreamReader(stream, Utf8))
+            using (var writer = new StreamWriter(stream, Utf8)
+            {
+                AutoFlush = true,
+                NewLine = "\n"
+            })
+            {
+                var remote = client.Client?.RemoteEndPoint?.ToString() ?? "<none>";
+
+                Log("");
+                Log("IPv4 client connected: " + remote);
+
+                var sender = new SafeSender(writer);
+                Action<string> send = line =>
+                {
+                    sender.Send(line);
+                    Log("Sent: " + line);
+                };
+
+                RegisterAppSender(send);
+
+                try
+                {
+                    string? message;
+
+                    while ((message = reader.ReadLine()) != null)
+                    {
+                        Log("Received: " + message);
+
+                        if (TryHandleAppAnswer(message))
+                        {
+                            continue;
+                        }
+
+                        HandleMessage(message, send);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log("IPv4 client error: " + ex.Message);
+                }
+                finally
+                {
+                    UnregisterAppSender(send);
+                }
+
+                Log("IPv4 client disconnected: " + remote);
+            }
+        }
+
+        // ---------------------------------------------------------------- 客户端通道 / 确认应答
+
+        /// <summary>线程安全的单连接发送器</summary>
+        private sealed class SafeSender
+        {
+            private readonly object gate = new object();
+            private readonly StreamWriter writer;
+
+            public SafeSender(StreamWriter writer)
+            {
+                this.writer = writer;
+            }
+
+            public void Send(string line)
+            {
+                lock (gate)
+                {
+                    try
+                    {
+                        writer.WriteLine(line);
+                        writer.Flush();
+                    }
+                    catch
+                    {
+                        // 客户端已断开时忽略
+                    }
+                }
+            }
+        }
+
+        private static void RegisterAppSender(Action<string> send)
+        {
+            lock (AppLock)
+            {
+                AppSenders.Add(send);
+            }
+        }
+
+        private static void UnregisterAppSender(Action<string> send)
+        {
+            lock (AppLock)
+            {
+                AppSenders.Remove(send);
+            }
+        }
+
+        private static void BroadcastToApps(string line)
+        {
+            Action<string>[] snapshot;
+
+            lock (AppLock)
+            {
+                snapshot = AppSenders.ToArray();
+            }
+
+            foreach (var send in snapshot)
+            {
+                try
+                {
+                    send(line);
+                }
+                catch
+                {
+                    // 单个客户端失败不影响其它客户端
+                }
+            }
+        }
+
+        /// <summary>处理 App 返回的 ANSWER|id|value，返回 true 表示已消费</summary>
+        private static bool TryHandleAppAnswer(string message)
+        {
+            if (!message.StartsWith("ANSWER|", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            var parts = message.Split('|', 3);
+
+            if (parts.Length >= 2 && int.TryParse(parts[1], out int id))
+            {
+                string value = parts.Length >= 3 ? parts[2] : "";
+
+                Log("App answered #" + id + ": " + value);
+
+                if (PendingAsks.TryGetValue(id, out var tcs))
+                {
+                    tcs.TrySetResult(value);
+                }
+            }
+
+            return true;
+        }
+
+        // ---------------------------------------------------------------- 安全关机脚本
+
+        private static string? FindShutdownScript()
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+            for (int i = 0; dir != null && i < 8; i++, dir = dir.Parent)
+            {
+                string candidate = Path.Combine(dir.FullName, "SafeShutdown.ps1");
+
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private static void StartSafeShutdown()
+        {
+            lock (ShutdownLock)
+            {
+                if (shutdownProcess != null)
+                {
+                    try
+                    {
+                        if (!shutdownProcess.HasExited)
+                        {
+                            Log("Safe shutdown script is already running.");
+                            return;
+                        }
+                    }
+                    catch
+                    {
+                        // 进程状态读取失败时当作已退出处理
+                    }
+                }
+
+                string? script = FindShutdownScript();
+
+                if (script == null)
+                {
+                    Log("SafeShutdown.ps1 not found.");
+                    return;
+                }
+
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = "powershell.exe",
+                    WorkingDirectory = Path.GetDirectoryName(script)!,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardInput = true,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    StandardOutputEncoding = Utf8,
+                    StandardErrorEncoding = Utf8,
+                    Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + script + "\""
+                };
+
+                // 脚本检测到该变量后，用 ASK|kind|text 协议与 server 交互而非 Read-Host
+                startInfo.Environment["RELAY_REMOTE"] = "1";
+
+                try
+                {
+                    var process = Process.Start(startInfo);
+
+                    if (process == null)
+                    {
+                        Log("Failed to start SafeShutdown.ps1.");
+                        return;
+                    }
+
+                    shutdownProcess = process;
+
+                    Log("Safe shutdown script started: " + script);
+
+                    _ = Task.Run(() => PumpScriptOutput(process));
+                    _ = Task.Run(() => PumpScriptError(process));
+                }
+                catch (Exception ex)
+                {
+                    shutdownProcess = null;
+                    Log("Failed to start SafeShutdown.ps1: " + ex.Message);
+                }
+            }
+        }
+
+        private static async Task PumpScriptOutput(Process process)
+        {
+            try
+            {
+                var reader = process.StandardOutput;
+                string? line;
+
+                while ((line = reader.ReadLine()) != null)
+                {
+                    Log("Script: " + line);
+
+                    if (!line.StartsWith("ASK|", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var parts = line.Split('|', 3);
+
+                    if (parts.Length < 3)
+                    {
+                        continue;
+                    }
+
+                    string kind = parts[1];
+                    string text = parts[2];
+
+                    int id = Interlocked.Increment(ref nextAskId);
+
+                    var tcs = new TaskCompletionSource<string>(
+                            TaskCreationOptions.RunContinuationsAsynchronously
+                    );
+
+                    PendingAsks[id] = tcs;
+
+                    // 同步推送给所有已连接的 App（蓝牙 / IPv4）
+                    BroadcastToApps("ASK|" + id + "|" + kind + "|" + text);
+
+                    string answer;
+                    var completed = await Task.WhenAny(
+                            tcs.Task,
+                            Task.Delay(TimeSpan.FromMinutes(5))
+                    );
+
+                    if (completed == tcs.Task)
+                    {
+                        answer = await tcs.Task;
+                    }
+                    else
+                    {
+                        // 超时默认：确认类按取消处理（更安全），按 Enter 类直接继续
+                        Log("App confirmation timed out (#" + id + ").");
+                        answer = kind == "confirm" ? "N" : "";
+                    }
+
+                    PendingAsks.TryRemove(id, out _);
+
+                    try
+                    {
+                        process.StandardInput.WriteLine(answer);
+                        process.StandardInput.Flush();
+                        Log("Answered script #" + id + ": " + answer);
+                    }
+                    catch (Exception ex)
+                    {
+                        Log("Failed to answer script: " + ex.Message);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log("Script output error: " + ex.Message);
+            }
+
+            try
+            {
+                await process.WaitForExitAsync();
+            }
+            catch
+            {
+                // 忽略
+            }
+
+            int exitCode;
+
+            try
+            {
+                exitCode = process.ExitCode;
+            }
+            catch
+            {
+                exitCode = -1;
+            }
+
+            Log("Safe shutdown script exited with code " + exitCode);
+
+            lock (ShutdownLock)
+            {
+                if (ReferenceEquals(shutdownProcess, process))
+                {
+                    shutdownProcess = null;
+                }
+            }
+        }
+
+        private static async Task PumpScriptError(Process process)
+        {
+            try
+            {
+                string? line;
+
+                while ((line = process.StandardError.ReadLine()) != null)
+                {
+                    Log("Script error: " + line);
+                }
+            }
+            catch
+            {
+                // 忽略
             }
         }
 

@@ -26,6 +26,11 @@
         android:name="android.hardware.bluetooth"
         android:required="true" />
 
+    <!-- WoL：通过 Wi-Fi 发送 UDP 广播 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
@@ -51,6 +56,10 @@
 
         <activity
             android:name=".LogsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".PowerTestActivity"
             android:exported="false" />
 
     </application>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Relay IPv4</string>
+
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="not_connected">Please connect to your PC first</string>
+    <string name="not_set">未设置</string>
+
+    <string name="tcp_connected_toast">TCP 已连接（PING/PONG 通过）</string>
+    <string name="tcp_failed_toast">未连接到主机，请检查 IP 和 TCP 服务</string>
+
+    <string name="log_volume_up">Volume up</string>
+    <string name="log_volume_down">Volume down</string>
+    <string name="log_previous">Previous track</string>
+    <string name="log_next">Next track</string>
+    <string name="log_start">Start playback</string>
+    <string name="log_stop">Stop playback</string>
+
+    <string name="ask_title_confirm">关机确认</string>
+    <string name="ask_title_notice">提示</string>
+    <string name="ask_confirm">确认</string>
+    <string name="ask_cancel">取消</string>
+    <string name="ask_ok">确定</string>
+    <string name="log_answer_yes">Shutdown confirmed</string>
+    <string name="log_answer_no">Shutdown cancelled</string>
+    <string name="log_answer_ok">Confirmed prompt</string>
+</resources>

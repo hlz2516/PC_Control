@@ -3,6 +3,7 @@ package com.example.bluetoothdemo;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
@@ -14,9 +15,11 @@ import com.example.bluetoothdemo.core.LogEntry;
 import com.example.bluetoothdemo.core.LogStore;
 import com.example.bluetoothdemo.core.RelayManager;
 import com.example.bluetoothdemo.core.RelayState;
+import com.example.bluetoothdemo.core.WakeOnLan;
 import com.example.bluetoothdemo.databinding.ActivitySettingsBinding;
 import com.example.bluetoothdemo.ui.DevicePickerSheet;
 import com.example.bluetoothdemo.ui.LogAdapter;
+import com.example.bluetoothdemo.ui.MacAddressDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.List;
@@ -24,11 +27,19 @@ import java.util.List;
 public class SettingsActivity extends AppCompatActivity {
 
     private static final int RECENT_LOG_COUNT = 6;
+    private static final int DEV_MODE_CLICKS = 5;
+    private static final long DEV_MODE_CLICK_INTERVAL_MS = 500;
+
+    private static final String PREFS = "settings";
+    private static final String KEY_DEV_MODE = "dev_mode";
 
     private ActivitySettingsBinding binding;
     private RelayManager relay;
     private LogStore logs;
     private LogAdapter logAdapter;
+
+    private int devModeClickCount = 0;
+    private long lastDevModeClickTime = 0;
 
     private final RelayManager.Listener relayListener = new RelayManager.Listener() {
 
@@ -68,6 +79,16 @@ public class SettingsActivity extends AppCompatActivity {
         );
 
         binding.rowDelete.setOnClickListener(v -> confirmDelete());
+
+        binding.rowMac.setOnClickListener(v ->
+                MacAddressDialog.show(this, mac -> render())
+        );
+
+        binding.rowPowerTest.setOnClickListener(v ->
+                startActivity(new Intent(this, PowerTestActivity.class))
+        );
+
+        binding.tvDevMode.setOnClickListener(v -> onDevModeClicked());
 
         render();
         renderLogs();
@@ -121,6 +142,56 @@ public class SettingsActivity extends AppCompatActivity {
                     R.drawable.dot_off, 0, 0, 0
             );
         }
+
+        String mac = WakeOnLan.getMac(this);
+        binding.tvMacValue.setText(mac == null ? "未设置" : mac);
+
+        boolean devMode = isDevMode();
+        binding.experimentSection.setVisibility(devMode ? View.VISIBLE : View.GONE);
+        binding.tvDevMode.setTextColor(ContextCompat.getColor(
+                this, devMode ? R.color.relay_lime : R.color.relay_text_tertiary
+        ));
+        binding.tvDevMode.setText(devMode ? "开发者模式 · 已开启" : "开发者模式");
+    }
+
+    // ------------------------------------------------------------ 开发者模式
+
+    private boolean isDevMode() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE)
+                .getBoolean(KEY_DEV_MODE, false);
+    }
+
+    private void onDevModeClicked() {
+
+        long now = System.currentTimeMillis();
+
+        // 与上一次点击间隔超过 500ms 则认为重新开始计数
+        if (now - lastDevModeClickTime > DEV_MODE_CLICK_INTERVAL_MS) {
+            devModeClickCount = 0;
+        }
+
+        lastDevModeClickTime = now;
+        devModeClickCount++;
+
+        if (devModeClickCount < DEV_MODE_CLICKS) {
+            return;
+        }
+
+        devModeClickCount = 0;
+
+        boolean enabled = !isDevMode();
+        getSharedPreferences(PREFS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_DEV_MODE, enabled)
+                .apply();
+
+        render();
+
+        Toast.makeText(
+                this,
+                enabled ? "开发者模式已开启" : "开发者模式已关闭",
+                Toast.LENGTH_SHORT
+        ).show();
     }
 
     private void renderLogs() {

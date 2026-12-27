@@ -16,4 +16,9 @@
     <PackageReference Include="InTheHand.Net.Bluetooth" Version="4.2.5" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- 关机脚本随 exe 输出，server 收到 poweroff 时自动拉起 -->
+    <None Include="..\SafeShutdown.ps1" Link="SafeShutdown.ps1" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

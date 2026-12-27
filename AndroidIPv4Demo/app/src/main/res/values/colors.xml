@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 背景与表面 -->
+    <color name="relay_bg">#0B0F0C</color>
+    <color name="relay_surface">#121A16</color>
+    <color name="relay_surface_2">#1A241E</color>
+    <color name="relay_control_bg">#0F1512</color>
+
+    <!-- 主强调色 -->
+    <color name="relay_lime">#C8F86B</color>
+    <color name="relay_lime_pressed">#B4E35C</color>
+    <color name="relay_on_lime">#0E1A0B</color>
+
+    <!-- 文字 -->
+    <color name="relay_text_primary">#FFFFFF</color>
+    <color name="relay_text_secondary">#8E9A92</color>
+    <color name="relay_text_tertiary">#5F6B64</color>
+
+    <!-- 状态与提示 -->
+    <color name="relay_red">#FF4D4F</color>
+    <color name="relay_pill_dark">#0F1A12</color>
+    <color name="relay_pill_grey">#2A322D</color>
+    <color name="relay_dot_connected">#7BE495</color>
+    <color name="relay_dot_off">#7C8781</color>
+
+    <!-- 其他 -->
+    <color name="relay_divider">#24302A</color>
+    <color name="relay_scrim">#99000000</color>
+    <color name="relay_white_08">#14FFFFFF</color>
+    <color name="relay_white_12">#1FFFFFFF</color>
+</resources>
